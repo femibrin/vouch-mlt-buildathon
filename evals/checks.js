@@ -44,7 +44,10 @@ function overlap(claim, dump) {
 // verbatim: the prompt asks for the user's own words. paraphrase: a close summary.
 function evidenceFields(r) {
   const out = [];
-  const push = (where, text, kind) => { if (typeof text === 'string' && text.trim()) out.push({ where, text, kind }); };
+  // "No count or duration in the dump." is the answer the prompt asks for when there is nothing to cite.
+  const push = (where, text, kind) => {
+    if (typeof text === 'string' && text.trim() && !/^no count or duration in the dump\.?$/i.test(text.trim())) out.push({ where, text, kind });
+  };
   (r.year_articulated?.themes || []).forEach((t, i) => push(`themes[${i}].evidence`, t.evidence, 'paraphrase'));
   (r.underselling?.wins_missing_impact || []).forEach((w, i) => push(`wins_missing_impact[${i}].raw`, w.raw, 'verbatim'));
   push('housework.evidence', r.underselling?.housework?.evidence, 'paraphrase');
