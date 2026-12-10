@@ -120,6 +120,23 @@ For production deploy, set `ANTHROPIC_API_KEY` in Vercel project env vars (marke
 
 ---
 
+## Evals
+
+`evals/` runs four fictional dumps (consulting, banking, clinical, and a deliberately thin one) through `/api/reflect` and checks the output without a second model:
+
+- **numbers** - every figure cited as evidence is in the dump, or is a percentage that follows from two figures that are
+- **grounding** - evidence is made of the dump's own words
+- **vocabulary** - no tech/PM terms the dump never used
+- **restraint** - a thin dump gets fewer themes, and no feedback is invented
+
+```bash
+node evals/run.js                      # local, needs ANTHROPIC_API_KEY
+node evals/run.js --url https://host   # against a deployed copy
+node evals/run.js --recheck            # re-score the last run, no model calls
+```
+
+---
+
 ## Project structure
 
 ```
@@ -131,7 +148,9 @@ For production deploy, set `ANTHROPIC_API_KEY` in Vercel project env vars (marke
 │   ├── suggest-jd.js           # POST { resume, direction? } → { role_title, company_archetype, jd } — Sonnet 4.6
 │   └── parse-resume.js         # POST { pdf_b64 } → { text } — Sonnet 4.6 native PDF document blocks
 ├── lib/
-│   └── prompts.js              # System prompt + REFLECT_PROMPT + 4 artifact prompt templates
+│   ├── prompts.js              # System prompt + REFLECT_PROMPT + 4 artifact prompt templates
+│   └── guard.js                # Same-origin check + per-IP rate limit for every /api route
+├── evals/                      # Reflect evals: cases.js, checks.js, run.js
 ├── visual-prd.html             # Visual one-pager (Lane C, paste-into-a-judges-laptop friendly)
 ├── package.json                # @anthropic-ai/sdk
 ├── vercel.json                 # Function config (maxDuration per endpoint)

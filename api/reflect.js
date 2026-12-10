@@ -3,17 +3,13 @@
 
 const Anthropic = require('@anthropic-ai/sdk').default;
 const { SYSTEM_PROMPT, REFLECT_PROMPT } = require('../lib/prompts');
+const { guard } = require('../lib/guard');
 
 const API_KEY = process.env.ANTHROPIC_API_KEY || process.env.Anthropic_API_Key || process.env.anthropic_api_key;
 const client = new Anthropic({ apiKey: API_KEY });
 
 module.exports = async (req, res) => {
-  // CORS for local dev
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (guard(req, res, { route: 'reflect', limit: 20 })) return;
 
   if (!API_KEY) {
     return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured. Add it in Vercel project env vars.' });
