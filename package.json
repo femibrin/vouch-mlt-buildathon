@@ -4,7 +4,7 @@
   "description": "Vouch — career articulation tool. MLT20 AI Buildathon submission.",
   "private": true,
   "engines": {
-    "node": "20.x"
+    "node": "26.x"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0"
