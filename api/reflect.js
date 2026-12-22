@@ -4,6 +4,7 @@
 const Anthropic = require('@anthropic-ai/sdk').default;
 const { SYSTEM_PROMPT, REFLECT_PROMPT } = require('../lib/prompts');
 const { guard } = require('../lib/guard');
+const { body, text, InputError, logError } = require('../lib/input');
 
 const API_KEY = process.env.ANTHROPIC_API_KEY || process.env.Anthropic_API_Key || process.env.anthropic_api_key;
 const client = new Anthropic({ apiKey: API_KEY });
@@ -12,17 +13,19 @@ module.exports = async (req, res) => {
   if (guard(req, res, { route: 'reflect', limit: 20 })) return;
 
   if (!API_KEY) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured. Add it in Vercel project env vars.' });
+    console.error('reflect: ANTHROPIC_API_KEY is not set');
+    return res.status(500).json({ error: 'The server is not configured yet.' });
   }
 
   try {
-    const { dump } = req.body;
+    const input = body(req);
+    const { dump } = input;
     if (!dump || typeof dump !== 'string' || dump.length < 30) {
       return res.status(400).json({ error: 'dump is required and must be at least 30 characters' });
     }
 
     // Cap dump size to keep total context manageable (~30K chars ≈ 7.5K tokens of input)
-    const trimmedDump = dump.length > 30000 ? dump.slice(0, 30000) + '\n\n[...truncated for length]' : dump;
+    const trimmedDump = text(input, 'dump');
 
     // Haiku 4.5 — fastest model. Reflect is structured JSON extraction + classification.
     // Sonnet was hitting Vercel's 60s hobby-tier cap on dense dumps; Haiku finishes in time.
@@ -33,10 +36,10 @@ module.exports = async (req, res) => {
       messages: [{ role: 'user', content: REFLECT_PROMPT(trimmedDump) }],
     });
 
-    const text = response.content[0]?.text || '';
+    const raw = response.content[0]?.text || '';
 
     // Robust JSON extraction — handles preambles, postscripts, code fences, BOM, smart quotes
-    let jsonText = text.trim();
+    let jsonText = raw.trim();
 
     // 1. Strip leading BOM if present
     if (jsonText.charCodeAt(0) === 0xFEFF) jsonText = jsonText.slice(1);
@@ -64,14 +67,19 @@ module.exports = async (req, res) => {
         const repaired = jsonText.replace(/,(\s*[}\]])/g, '$1');
         reflections = JSON.parse(repaired);
       } catch (e2) {
-        console.error('Failed to parse reflection JSON:', text.slice(0, 400));
-        return res.status(502).json({
-          error: 'Model returned unparseable output',
-          detail: e.message,
-          raw: text.slice(0, 800),
-          stop_reason: response.stop_reason,
-        });
+        // Log the shape of the failure only. The output quotes the user's dump.
+        console.error('reflect: unparseable model output', { length: raw.length, stop_reason: response.stop_reason });
+        return res.status(502).json({ error: 'Vouch could not read the reflection. Try again.' });
       }
+    }
+
+    if (!reflections || typeof reflections !== 'object' || Array.isArray(reflections)) {
+      console.error('reflect: model output was not an object');
+      return res.status(502).json({ error: 'Vouch could not read the reflection. Try again.' });
+    }
+    // The UI prints this as a number.
+    if (reflections.year_articulated && typeof reflections.year_articulated === 'object') {
+      reflections.year_articulated.wins_count = Number(reflections.year_articulated.wins_count) || 0;
     }
 
     return res.status(200).json({
@@ -82,10 +90,8 @@ module.exports = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('reflect error:', err);
-    return res.status(500).json({
-      error: 'Reflection failed',
-      detail: err.message,
-    });
+    if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+    logError('reflect', err);
+    return res.status(500).json({ error: 'Reflection failed. Try again.' });
   }
 };

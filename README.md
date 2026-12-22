@@ -87,7 +87,7 @@ Every artifact: editable, source-tagged, exportable to **PDF / Word / Markdown**
 
 ## Tech stack
 
-- **Frontend** — Single-page HTML + Tailwind (CDN) + vanilla JS. Marked.js for markdown rendering, html2pdf.js for client-side PDF export
+- **Frontend** — Single-page HTML + vanilla JS. Marked.js for markdown rendering, DOMPurify to sanitize it, html2pdf.js for client-side PDF export (all three pinned, with integrity hashes)
 - **Deploy** — Vercel (static frontend + four Node serverless functions)
 - **API routes** — All tuned to fit Vercel hobby-tier 60s function cap
   - `/api/reflect` — **Claude Haiku 4.5**, returns structured JSON for the four Mirror reflections (fast structured extraction)
@@ -96,7 +96,7 @@ Every artifact: editable, source-tagged, exportable to **PDF / Word / Markdown**
   - `/api/parse-resume` — Sonnet 4.6, reads PDFs natively via document content blocks (no parsing library)
 - **AI** — Anthropic Claude via `@anthropic-ai/sdk` (Sonnet 4.6 + Haiku 4.5)
 - **Design system** — Lane C: pure white, cobalt blue `#2050f0`, DM Serif Display headlines (italic-cobalt for emphasis), `-apple-system` for body, pill primary CTAs, iOS-bubble quote pills
-- **Storage** — `localStorage` for profile (no server-side persistence)
+- **Storage** — `localStorage` for profile (no server-side persistence; see [Security and privacy](#security-and-privacy) for what is sent where)
 
 ---
 
@@ -117,6 +117,27 @@ ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 For production deploy, set `ANTHROPIC_API_KEY` in Vercel project env vars (marked as Sensitive). Variable name is case-insensitive in our code — it also accepts `Anthropic_API_Key`.
+
+---
+
+## Security and privacy
+
+**What leaves the browser.** The profile (resume, target JD, LinkedIn URL) is saved in the browser's `localStorage`. Uploading a PDF, picking a suggested role, reflecting, and generating each send what was entered to this app's serverless functions, which pass it to Anthropic's Claude API. The functions do not store it and do not log it. Anthropic handles it under its own API data policy. "Clear saved profile" on the Profile screen removes the local copy.
+
+**Before you paste.** Performance reviews, Slack threads and project briefs often contain confidential employer information. Remove anything you are not allowed to share with a third-party AI service.
+
+**If you deploy your own copy.** The API routes have no login, so a public deployment lets anyone who finds it spend your Anthropic credits.
+
+- Set a monthly spend limit on the API key in the Anthropic Console. This is the only hard stop.
+- `lib/guard.js` checks the request's Origin and rate-limits per IP, but a script can forge the Origin header, and the rate limit is held in function memory, so it resets on cold start and is not shared across instances. For real limits, use Vercel firewall rate limiting or a shared store such as Upstash or Vercel KV.
+- For private use, turn on Vercel Deployment Protection.
+
+**What the code does.**
+
+- Every request field is type-checked and length-capped before it reaches a prompt (`lib/input.js`).
+- User-supplied text is wrapped in tags that the system prompt tells the model to treat as data, not instructions.
+- Model output is sanitized with DOMPurify before it is shown or exported.
+- `vercel.json` sets a Content-Security-Policy and related headers. The policy still allows inline scripts, because the app's own script is inline.
 
 ---
 
@@ -141,7 +162,7 @@ node evals/run.js --recheck            # re-score the last run, no model calls
 
 ```
 .
-├── index.html                  # Full client app (Tailwind + vanilla JS, Lane C design system)
+├── index.html                  # Full client app (vanilla JS, Lane C design system)
 ├── api/
 │   ├── reflect.js              # POST { dump } → { reflections } — Haiku 4.5
 │   ├── generate.js             # POST { dump, type, ... } → { artifact, frame } — Sonnet 4.6 (all types)
@@ -149,11 +170,12 @@ node evals/run.js --recheck            # re-score the last run, no model calls
 │   └── parse-resume.js         # POST { pdf_b64 } → { text } — Sonnet 4.6 native PDF document blocks
 ├── lib/
 │   ├── prompts.js              # System prompt + REFLECT_PROMPT + 4 artifact prompt templates
-│   └── guard.js                # Same-origin check + per-IP rate limit for every /api route
+│   ├── guard.js                # Same-origin check + per-IP rate limit for every /api route
+│   └── input.js                # Type checks and length caps for every request field, untrusted-content tagging
 ├── evals/                      # Reflect evals: cases.js, checks.js, run.js
 ├── visual-prd.html             # Visual one-pager (Lane C, paste-into-a-judges-laptop friendly)
 ├── package.json                # @anthropic-ai/sdk
-├── vercel.json                 # Function config (maxDuration per endpoint)
+├── vercel.json                 # Function config (maxDuration per endpoint) + security headers
 ├── LICENSE                     # MIT
 └── README.md
 ```

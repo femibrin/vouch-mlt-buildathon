@@ -5,6 +5,7 @@
 const Anthropic = require('@anthropic-ai/sdk').default;
 const { SYSTEM_PROMPT, ARTIFACT_PROMPTS } = require('../lib/prompts');
 const { guard } = require('../lib/guard');
+const { body, text, reflections: readReflections, InputError, logError } = require('../lib/input');
 
 const API_KEY = process.env.ANTHROPIC_API_KEY || process.env.Anthropic_API_Key || process.env.anthropic_api_key;
 const client = new Anthropic({ apiKey: API_KEY });
@@ -36,11 +37,13 @@ module.exports = async (req, res) => {
   if (guard(req, res, { route: 'generate', limit: 20 })) return;
 
   if (!API_KEY) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured. Add it in Vercel project env vars.' });
+    console.error('generate: ANTHROPIC_API_KEY is not set');
+    return res.status(500).json({ error: 'The server is not configured yet.' });
   }
 
   try {
-    const { dump, type, reflections, jd, feedback, target_level, sponsor, ask, targets } = req.body;
+    const input = body(req);
+    const { dump, type } = input;
 
     if (!dump || typeof dump !== 'string' || dump.length < 30) {
       return res.status(400).json({ error: 'dump is required and must be at least 30 characters' });
@@ -49,11 +52,19 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: `type must be one of: ${VALID_TYPES.join(', ')}` });
     }
 
-    // Cap dump size consistent with reflect to keep input tokens manageable
-    const trimmedDump = dump.length > 30000 ? dump.slice(0, 30000) + '\n\n[...truncated for length]' : dump;
+    // Every field is type-checked and capped (lib/input.js) to keep input tokens bounded.
+    const trimmedDump = text(input, 'dump');
+    const reflections = readReflections(input);
+    const extra = {
+      jd: text(input, 'jd'),
+      feedback: text(input, 'feedback'),
+      target_level: text(input, 'target_level'),
+      sponsor: text(input, 'sponsor'),
+      ask: text(input, 'ask'),
+      targets: text(input, 'targets'),
+    };
 
     const builder = ARTIFACT_PROMPTS[type];
-    const extra = { jd, feedback, target_level, sponsor, ask, targets };
     const userPrompt = builder(trimmedDump, reflections, extra);
 
     const model = MODEL_BY_TYPE[type] || 'claude-sonnet-4-6';
@@ -64,9 +75,9 @@ module.exports = async (req, res) => {
       messages: [{ role: 'user', content: userPrompt }],
     });
 
-    const text = response.content[0]?.text || '';
+    const output = response.content[0]?.text || '';
     // Strip leading code fence if model added one
-    const cleaned = text.replace(/^```(?:markdown|md)?\s*\n?/, '').replace(/\n?```\s*$/, '');
+    const cleaned = output.replace(/^```(?:markdown|md)?\s*\n?/, '').replace(/\n?```\s*$/, '');
 
     return res.status(200).json({
       artifact: cleaned.trim(),
@@ -78,10 +89,8 @@ module.exports = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('generate error:', err);
-    return res.status(500).json({
-      error: 'Generation failed',
-      detail: err.message,
-    });
+    if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+    logError('generate', err);
+    return res.status(500).json({ error: 'Generation failed. Try again.' });
   }
 };
