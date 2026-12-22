@@ -4,7 +4,7 @@
 
 **Vouch is a career articulation and acceleration engine.** It closes the **evidence gap** — the structural distance between the work you've done and the receipts the people deciding your trajectory can actually see, remember, and carry.
 
-Built by [Femi Brinson](https://github.com/femibrin) and [Austin Hood](https://github.com/) for the **MLT20 AI Buildathon** · Careers & Future of Work track.
+Built by [Femi Brinson](https://github.com/femibrin) and [Austin Hood](https://github.com/aushood-hub) for the **MLT20 AI Buildathon** · Careers & Future of Work track.
 
 🔗 **Live demo:** https://vouch-prototype-sage.vercel.app
 
